@@ -1,6 +1,5 @@
-import 'dart:convert';
-
 import 'package:flutter/services.dart';
+import 'package:raaste/features/destination/data/services/destination_research_service.dart';
 import 'package:raaste/features/destination/domain/models/destination_guide.dart';
 import 'package:raaste/features/food/domain/models/restaurant_recommendation.dart';
 import 'package:raaste/features/trip/data/repositories/saved_trip_repository.dart';
@@ -21,15 +20,15 @@ class FoodDiscoveryData {
 }
 
 class FoodRepository {
-  static const _hyderabadRestaurantsAsset =
-      'assets/research/hyderabad_raaste_restaurants.json';
-
   final SavedTripRepository _savedTrips;
-  final AssetBundle _bundle;
+  final DestinationResearchService _research;
 
-  FoodRepository({SavedTripRepository? savedTrips, AssetBundle? bundle})
-    : _savedTrips = savedTrips ?? SavedTripRepository(),
-      _bundle = bundle ?? rootBundle;
+  FoodRepository({
+    SavedTripRepository? savedTrips,
+    AssetBundle? bundle,
+    DestinationResearchService? research,
+  }) : _savedTrips = savedTrips ?? SavedTripRepository(),
+       _research = research ?? DestinationResearchService(bundle: bundle);
 
   Future<FoodDiscoveryData> loadDiscovery() async {
     final trips = await _savedTrips.listTrips();
@@ -43,19 +42,12 @@ class FoodRepository {
       );
     }
 
-    final destination = _destinationText(trip);
-    if (!destination.contains('hyderabad') &&
-        !destination.contains('secunderabad')) {
-      return FoodDiscoveryData(
-        trip: trip,
-        dietaryPreference: _dietaryPreference(trip),
-        restaurants: const [],
-        message:
-            'Curated food picks are available for Hyderabad right now. More cities are next.',
-      );
-    }
-
-    final restaurants = await _loadHyderabadRestaurants();
+    final guide = await _research.loadForIntake(trip.guide.intake);
+    final restaurants =
+        (guide?.restaurantData?['restaurants'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(RestaurantRecommendation.fromJson)
+            .toList();
     final dietary = _dietaryPreference(trip);
     final filtered = _filterByDiet(restaurants, dietary);
 
@@ -65,7 +57,7 @@ class FoodRepository {
       restaurants: filtered,
       message:
           filtered.isEmpty
-              ? 'No restaurants matched this dietary preference yet.'
+              ? 'No reviewed restaurants match this trip and dietary preference yet.'
               : 'Pre-filtered for ${_friendlyDiet(dietary)} from your trip.',
     );
   }
@@ -138,15 +130,6 @@ class FoodRepository {
     await _savedTrips.updateTripGuide(tripId: trip.id, guide: updatedGuide);
   }
 
-  Future<List<RestaurantRecommendation>> _loadHyderabadRestaurants() async {
-    final raw = await _bundle.loadString(_hyderabadRestaurantsAsset);
-    final decoded = jsonDecode(raw) as Map<String, dynamic>;
-    return (decoded['restaurants'] as List<dynamic>? ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .map(RestaurantRecommendation.fromJson)
-        .toList();
-  }
-
   List<RestaurantRecommendation> _filterByDiet(
     List<RestaurantRecommendation> restaurants,
     String preference,
@@ -158,9 +141,7 @@ class FoodRepository {
           if (diet.contains('halal')) return restaurant.halalCertified;
           if (diet.contains('vegan')) return restaurant.veganOptions;
           if (diet.contains('veg') && !diet.contains('non')) {
-            return restaurant.isVegOnly ||
-                restaurant.jainAvailable ||
-                restaurant.veganOptions;
+            return restaurant.isVegOnly;
           }
           if (diet.contains('non')) return restaurant.nonVegAvailable;
           return true;
@@ -211,16 +192,6 @@ class FoodRepository {
   String _dietaryPreference(SavedTrip trip) {
     final value = trip.guide.intake.dietaryPreference.trim();
     return value.isEmpty ? 'No specific preference' : value;
-  }
-
-  String _destinationText(SavedTrip trip) {
-    return [
-      trip.destinationName,
-      trip.destinationAddress,
-      trip.guide.destinationName,
-      trip.guide.intake.destination,
-      trip.guide.intake.displayAddress,
-    ].join(' ').toLowerCase();
   }
 }
 

@@ -10,6 +10,7 @@ from openai import AsyncOpenAI
 from supabase import Client, create_client
 
 from app.config import settings
+from app.research.local_model import LocalError, generate
 from app.schemas.checklist import ChecklistRunResponse
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -43,7 +44,8 @@ class DueChecklist:
 class ChecklistService:
     def __init__(self, supabase_client: Client | None = None):
         self.supabase = supabase_client or self._create_supabase_client()
-        self.openai = AsyncOpenAI(api_key=settings.openai_api_key)
+        self.openai = (AsyncOpenAI(api_key=settings.openai_api_key)
+                       if settings.ai_provider == "openai" and settings.openai_api_key else None)
 
     def list_trip_checklists(
         self,
@@ -187,7 +189,13 @@ class ChecklistService:
         prompt = prompt_for_due_checklist(due, context)
         fallback = fallback_checklist(due, context)
 
-        if not settings.openai_api_key:
+        if settings.ai_provider == "ollama":
+            try:
+                text, _ = await generate("Return the requested trip checklist as JSON.", prompt, schema="json")
+                return json.loads(text)
+            except (LocalError, ValueError):
+                return fallback
+        if not self.openai:
             return fallback
 
         try:

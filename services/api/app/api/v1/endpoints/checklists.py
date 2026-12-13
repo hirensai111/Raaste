@@ -30,7 +30,7 @@ async def run_due_checklists(
     request: ChecklistRunRequest,
     x_cron_secret: str | None = Header(default=None, alias="X-Cron-Secret"),
 ):
-    if settings.cron_secret and x_cron_secret != settings.cron_secret:
+    if not settings.cron_secret or x_cron_secret != settings.cron_secret:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid cron secret",

@@ -70,6 +70,7 @@ class _SplashScreenState extends State<SplashScreen>
           child: SizedBox.expand(
             child: Image.asset(
               'assets/images/raaste_openingscreen.png',
+              semanticLabel: 'Raaste',
               fit: BoxFit.cover,
               // Align slightly toward the top so the logo never hides under
               // the status bar on tall phones.

@@ -18,6 +18,8 @@ import 'package:raaste/features/destination/data/services/google_route_matrix_se
 import 'package:raaste/features/destination/data/services/open_ai_destination_service.dart';
 import 'package:raaste/features/destination/data/services/stay_search_service.dart';
 import 'package:raaste/features/food/data/repositories/food_repository.dart';
+import 'package:raaste/features/research/published_catalog.dart';
+import 'package:raaste/features/research/research_api.dart';
 import 'package:raaste/features/trip/data/repositories/saved_trip_repository.dart';
 import 'package:raaste/features/trip/data/services/place_image_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -45,8 +47,12 @@ Future<void> configureDependencies() async {
   getIt.registerFactory<AuthBloc>(() => AuthBloc(getIt<AuthRepository>()));
 
   // Destination planning
+  getIt.registerLazySingleton<ResearchApi>(() => ResearchApi());
+  getIt.registerLazySingleton<PublishedCatalog>(
+    () => PublishedCatalog(getIt<ResearchApi>(), sharedPrefs),
+  );
   getIt.registerLazySingleton<DestinationResearchService>(
-    () => DestinationResearchService(),
+    () => DestinationResearchService(catalog: getIt<PublishedCatalog>()),
   );
   getIt.registerLazySingleton<DestinationSearchService>(
     () => DestinationSearchService(
@@ -93,6 +99,9 @@ Future<void> configureDependencies() async {
 
   // Food discovery
   getIt.registerLazySingleton<FoodRepository>(
-    () => FoodRepository(savedTrips: getIt<SavedTripRepository>()),
+    () => FoodRepository(
+      savedTrips: getIt<SavedTripRepository>(),
+      research: getIt<DestinationResearchService>(),
+    ),
   );
 }

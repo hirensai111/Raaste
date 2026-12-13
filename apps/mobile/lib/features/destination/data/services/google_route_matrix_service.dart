@@ -52,6 +52,29 @@ class GoogleRouteMatrixService {
     final travelMode = _normalizedTravelMode(intake.travelMode);
     final hub = await _arrivalDepartureHub(research, travelMode, apiKey);
     final attractions = _attractionPlaces(research).take(8).toList();
+    if (attractions.isEmpty) {
+      // Operators often list an address without coordinates. Resolve a small
+      // set at routing time rather than asking AI to invent map pins.
+      final candidates = research.data['attractions'];
+      if (candidates is List) {
+        for (final item in candidates.whereType<Map>().take(4)) {
+          final name = _string(item['name']);
+          if (name == null || name.isEmpty) continue;
+          try {
+            attractions.add(
+              await _geocodePlace(
+                '$name, ${intake.displayAddress.isEmpty ? research.destinationName : intake.displayAddress}, India',
+                apiKey,
+                fallbackName: name,
+                type: 'attraction',
+              ),
+            );
+          } on RouteTimingException {
+            continue;
+          }
+        }
+      }
+    }
     final restaurants = await _restaurantPlaces(research, apiKey, limit: 4);
     final keyPlaces = [...attractions, ...restaurants].take(10).toList();
 

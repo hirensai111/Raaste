@@ -2,6 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:raaste/config/routes.dart';
 import 'package:raaste/core/di/injection.dart';
+import 'package:raaste/features/home/presentation/widgets/city_guides.dart';
+import 'package:raaste/features/research/guide_preview.dart';
+import 'package:raaste/features/research/published_catalog.dart';
+import 'package:raaste/features/research/research_api.dart';
+import 'package:raaste/features/research/studio_ui.dart' show notice;
+import 'package:raaste/features/research/trip_report.dart';
 import 'package:raaste/features/trip/data/repositories/saved_trip_repository.dart';
 import 'package:raaste/features/trip/data/services/place_image_service.dart';
 import 'package:raaste/features/trip/domain/models/saved_trip.dart';
@@ -23,6 +29,9 @@ class _MyTripsScreenState extends State<MyTripsScreen> {
   void initState() {
     super.initState();
     _tripsFuture = _repository.listTrips();
+    getIt<PublishedCatalog>().refresh().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   void _refresh() {
@@ -119,7 +128,7 @@ class _TripsHeader extends StatelessWidget {
               ),
               SizedBox(height: 6),
               Text(
-                'Saved AI itineraries for your journeys',
+                'Plans, local guides and trip feedback',
                 style: TextStyle(
                   color: RaasteShellColors.muted,
                   fontSize: 14,
@@ -147,6 +156,37 @@ class _TripCard extends StatelessWidget {
 
   const _TripCard({required this.trip});
 
+  Future<void> _report(BuildContext context) async {
+    final sent = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TripReport(trip: trip, api: getIt<ResearchApi>()),
+      ),
+    );
+    if (sent == true && context.mounted) {
+      notice(context, 'Thanks. Your report is awaiting review.');
+    }
+  }
+
+  Future<void> _sources(BuildContext context) async {
+    try {
+      final guide = await getIt<PublishedCatalog>().document(
+        trip.guide.intake.sourceId,
+      );
+      if (!context.mounted) return;
+      if (guide == null) {
+        notice(context, 'Connect to download the current guide.');
+        return;
+      }
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(builder: (_) => GuidePreview(guide: guide)),
+      );
+    } catch (e) {
+      if (context.mounted) notice(context, e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -168,9 +208,39 @@ class _TripCard extends StatelessWidget {
           ClipRRect(
             borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
             child: SizedBox(
-              height: 168,
+              height: 154,
               width: double.infinity,
-              child: _TripImage(trip: trip),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _TripImage(trip: trip),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Color(0xCB09251C)],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 16,
+                    child: Text(
+                      trip.destinationName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'serif',
+                        fontSize: 30,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           Padding(
@@ -178,19 +248,6 @@ class _TripCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '${trip.destinationName} Trip',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: RaasteShellColors.ink,
-                    fontFamily: 'serif',
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    height: 1.05,
-                  ),
-                ),
-                const SizedBox(height: 8),
                 Text(
                   trip.destinationAddress.isEmpty
                       ? trip.destinationName
@@ -217,9 +274,10 @@ class _TripCard extends StatelessWidget {
                       label:
                           '${trip.peopleCount} traveller${trip.peopleCount == 1 ? '' : 's'}',
                     ),
-                    const _TripChip(
-                      icon: Icons.edit_note_rounded,
-                      label: 'Editable',
+                    _TripChip(
+                      icon: Icons.route_outlined,
+                      label:
+                          '${trip.guide.itineraryDays.expand((d) => d.stops).length} stops',
                     ),
                   ],
                 ),
@@ -251,6 +309,24 @@ class _TripCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => _report(context),
+                      icon: const Icon(Icons.rate_review_outlined, size: 18),
+                      label: const Text('Trip feedback'),
+                    ),
+                    if (getIt<PublishedCatalog>().destinations.any(
+                      (p) => p.sourceId == trip.guide.intake.sourceId,
+                    ))
+                      TextButton.icon(
+                        onPressed: () => _sources(context),
+                        icon: const Icon(Icons.fact_check_outlined, size: 18),
+                        label: const Text('Sources'),
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -275,7 +351,7 @@ class _TripCardAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final background = filled ? const Color(0xFF2F6F68) : Colors.white;
+    final background = filled ? RaasteShellColors.ink : Colors.white;
     final foreground = filled ? Colors.white : RaasteShellColors.ink;
 
     return Material(
@@ -349,7 +425,10 @@ class _TripImage extends StatelessWidget {
   }
 
   Widget _fallbackImage() {
-    return Image.asset(PlaceImageService.fallbackAsset, fit: BoxFit.cover);
+    return Image.asset(
+      cityPhoto(trip.destinationName) ?? PlaceImageService.fallbackAsset,
+      fit: BoxFit.cover,
+    );
   }
 }
 

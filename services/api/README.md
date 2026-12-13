@@ -1,5 +1,7 @@
 # Raaste API
 
+For the local Ollama editor, headless worker, Supabase migration and mobile setup, follow [Research Studio](../../docs/RESEARCH.md).
+
 FastAPI backend for Raaste â€” the personal travel guide for Indian domestic travel.
 
 ## Getting Started

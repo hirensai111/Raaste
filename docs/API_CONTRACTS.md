@@ -4,6 +4,10 @@
 
 JWT Bearer token required for most endpoints.
 
+## Research and planning
+
+The mobile client uses [the research API](RESEARCH.md#api) for city discovery, editor actions, post-trip feedback and AI requests. Its private endpoints accept a Supabase access token. The older destination and authentication routes below are separate.
+
 ## Destinations
 
 ### `GET /api/v1/destinations`

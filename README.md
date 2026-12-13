@@ -59,9 +59,9 @@ The app is organized around three travel phases:
 
 - ✅ **Authentication** — Email/password and Google sign-in via Supabase Auth.
 - ✅ **Onboarding & Profile Setup** — One-time travel style, dietary preference, companions, budget, and interests. These feed directly into AI prompts.
-- ✅ **Home Dashboard** — Personalized greeting, destination search, dietary/travel-style filters, trip phase cards, current trip, and popular destinations.
+- ✅ **Home** — Search city guides, see a current or recent trip and check the sources for published destinations.
 - ✅ **Destination Detail + Destination Chat** — Research-backed destination pages and a conversational chat that builds a custom trip plan from your intake. This is the app's strongest feature.
-- ✅ **AI Itinerary Generation** — Day-by-day plans generated from bundled research, routing data (Google Route Matrix), and the user's interests + dietary rules.
+- ✅ **AI Itinerary Generation** — Day-by-day plans generated from published guides or bundled research, routing data (Google Route Matrix), and the user's interests + dietary rules.
 - ✅ **Itinerary Curation** — Post-generation curation logic that removes duplicates, generic fillers, and off-brief stops by matching the AI plan back against the research catalog.
 - ✅ **Food & Restaurants** — Restaurant recommendations filtered by strict dietary tags (Veg / Non-veg / Jain / Halal / Vegan / Eggetarian).
 - ✅ **Stay Search** — Search for hotels/homestays via Nominatim (OpenStreetMap) with Google Geocoding fallback.
@@ -71,11 +71,11 @@ The app is organized around three travel phases:
 - 🟡 **Explore** — UI exists, but the `explore` route currently renders the Food screen and most tiles show "Implementing Soon."
 - 🟡 **Profile** — View/edit basics and personal information; several settings rows are "Implementing Soon."
 
-> **Data coverage:** AI features are grounded in hand-curated research JSON. Today that covers **3 destinations — Lonavala, Varanasi, and Hyderabad** — with restaurant data for Hyderabad. Everything else is a placeholder.
+> Lonavala, Varanasi and Hyderabad ship as fallback guides. [Research Studio](docs/RESEARCH.md) adds reviewed destinations without another app release. The initial mobile update and backend setup are required.
 
-### Backend API (FastAPI) — *parallel track, not yet wired to the app*
+### Backend API (FastAPI)
 
-A full FastAPI service exists (auth, destinations, trips, checklists, companion, reviews, profile) but **the mobile app does not currently call it.** The app talks to **OpenAI and Supabase directly.** The backend is the intended home for AI calls and shared data, but that migration hasn't happened yet — see [Honest Status](#-honest-status--what-is-actually-built).
+The app uses FastAPI for AI planning, destination research, moderation and published guides. Supabase Auth signs people in. Saved trips and checklists sync with Supabase. A separate worker drafts and rechecks guides for editors.
 
 ---
 
@@ -113,12 +113,14 @@ Raaste/
 │       │   ├── trip/              # Trip planning, itinerary, saved trips
 │       │   ├── checklist/         # AI-generated trip checklists
 │       │   ├── companion/         # In-trip AI companion + local itinerary edits
+│       │   ├── research/          # Catalogue, evidence review and trip feedback
 │       │   ├── profile/
 │       │   └── onboarding/
 │       └── assets/research/       # Destination research JSON assets
 ├── services/
 │   └── api/                       # FastAPI backend
 │       ├── app/api/v1/endpoints/  # API routes
+│       ├── app/research/          # Search, verification, storage and worker
 │       ├── app/services/          # Business logic
 │       ├── app/models/            # SQLAlchemy models
 │       ├── app/schemas/           # Pydantic schemas
@@ -135,10 +137,8 @@ Raaste/
 ## 🏗 Architecture
 
 - **Mobile:** Feature-first, Clean Architecture-inspired folders (`data`, `domain`, `presentation`). BLoC handles auth state; screens use `StatefulWidget` + repositories. `go_router` manages navigation.
-- **Backend:** Layered FastAPI app — endpoints → services → SQLAlchemy models, with Pydantic schemas. Currently developed in parallel and **not yet consumed by the mobile app.**
-- **Actual data flow today:** Destination research ships as JSON assets in the app. Trips, checklists, and saved data sync with **Supabase** directly. **AI features call OpenAI directly from the device** using a key in the app's `.env`.
-
-> 🔐 **Security note:** Calling OpenAI directly from the mobile app means the API key is shipped inside the build and can be extracted. Before any real release, AI calls must be proxied through the FastAPI backend (which already exists) so the key stays server-side. This is the single most important pre-launch fix.
+- **Research Studio** — Editors sign in with Supabase. A worker searches six topics, checks the cited pages and records claims for review. Approved versions are published atomically. The Flutter app refreshes the catalogue and caches guides for offline use until expiry.
+- **AI requests** — The app sends authenticated planning requests to FastAPI. Keep AI credentials and Supabase service keys on the server. Rotate any secrets included in older builds.
 
 Full details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
@@ -148,30 +148,25 @@ Full details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ### Prerequisites
 
-- Flutter SDK 3.7+ (stable)
+- Flutter 3.29.3 (Dart 3.7) or compatible
 - Python 3.11+
 - Docker & Docker Compose (for Postgres/Redis)
 - A Supabase project
-- An OpenAI API key
+- Ollama with a local model, or a server-side OpenAI key if explicitly configured
 - A Google Maps API key (for routing/geocoding)
 
 ### Mobile
 
 ```bash
 cd apps/mobile
-cp .env.example .env   # Add SUPABASE_URL, SUPABASE_ANON_KEY, OPENAI_API_KEY, GOOGLE_MAPS_API_KEY
+cp .env.example .env
+# Edit the public Supabase, API URL and restricted Maps settings.
 flutter pub get
+dart tool/public_config.dart
 flutter run
 ```
 
-Required `.env` variables:
-
-```env
-SUPABASE_URL=https://your-project.supabase.co
-SUPABASE_ANON_KEY=your-anon-key
-OPENAI_API_KEY=sk-...
-GOOGLE_MAPS_API_KEY=...
-```
+Only public.env is bundled. Generate it again whenever the mobile configuration changes. Follow [the research setup](docs/RESEARCH.md) for local networking and production settings.
 
 ### Backend
 
@@ -180,13 +175,15 @@ cd services/api
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env       # Add DATABASE_URL, OPENAI_API_KEY, SECRET_KEY, etc.
+cp .env.example .env       # Set Supabase and local model settings
 uvicorn app.main:app --reload
+# In a second terminal with the same environment
+python -m app.research.worker
 ```
 
 ### Supabase Migrations
 
-Apply the SQL migrations in `supabase/migrations/` to your Supabase project to create tables for saved trips, checklists, and restaurants.
+Apply the SQL migrations in `supabase/migrations/` to your Supabase project to create tables for saved trips, checklists, restaurants and research. Set the confirmed editor addresses on the backend as described in [Research Studio](docs/RESEARCH.md).
 
 ### Infrastructure (local)
 
@@ -194,7 +191,7 @@ Apply the SQL migrations in `supabase/migrations/` to your Supabase project to c
 docker-compose up -d
 ```
 
-This starts PostgreSQL and Redis for local development.
+With services/api/.env configured, this starts PostgreSQL, Redis, the API and the research worker.
 
 ---
 
@@ -209,6 +206,9 @@ Key endpoints:
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
+| GET | `/api/v1/research/catalog` | Current published guides |
+| POST | `/api/v1/research/runs` | Queue destination research (editor) |
+| POST | `/api/v1/research/responses` | Authenticated planning and checklists |
 | POST | `/api/v1/auth/otp/send` | Request an OTP |
 | POST | `/api/v1/auth/otp/verify` | Verify OTP and receive a JWT |
 | GET | `/api/v1/destinations` | Browse/search destinations |
@@ -224,19 +224,9 @@ See [`docs/API_CONTRACTS.md`](docs/API_CONTRACTS.md) for the full contract.
 
 ---
 
-## 💰 Approximate Cost Per Trip
+## Usage and costs
 
-Based on the current mobile-first flow (OpenAI + Google Maps + Supabase), at ~₹95/USD:
-
-| Scenario | Cost per trip |
-|---|---|
-| **Minimum** (small destination, Google free tier, no companion chat) | **₹1.50 – ₹2.00** |
-| **Typical** (Hyderabad, Google free, moderate companion use) | **₹15 – ₹25** |
-| **Worst case** (large destination, Google paid, heavy companion chat) | **₹30 – ₹40** |
-
-The biggest cost driver is OpenAI, because every guide and companion message resends a large destination-research JSON context. Moving AI calls behind the FastAPI backend (using `gpt-4o-mini`) would cut AI costs by ~60%.
-
-See the detailed cost breakdown in [`docs/STATUS.md`](docs/STATUS.md) or ask for the full calculation.
+An editor starts a full guide and can revisit individual topics. Local Ollama inference has no per-token provider charge. It needs a running computer and online sources. Optional OpenAI and Google Places requests can incur charges. The service limits research requests per day and planning requests per user. See [Research Studio](docs/RESEARCH.md) for the controls and recorded usage.
 
 ---
 
@@ -255,13 +245,14 @@ pytest
 ```bash
 cd apps/mobile
 flutter test
-flutter analyze
+flutter analyze lib test tool
 ```
 
 ---
 
 ## 📄 Documentation
 
+- [Research Studio](docs/RESEARCH.md) — Setup, approval, testing and publishing
 - [`docs/PRODUCT_CONTEXT.md`](docs/PRODUCT_CONTEXT.md) — Product vision, target audience, the three phases, and monetisation model
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — System architecture and tech decisions
 - [`docs/API_CONTRACTS.md`](docs/API_CONTRACTS.md) — Backend API contracts
@@ -269,34 +260,12 @@ flutter analyze
 
 ---
 
-## 🧭 Honest Status — what is actually built
+## Release checklist
 
-**Working today (real, end-to-end):**
-- [x] Splash, onboarding, profile setup, auth (email + Google via Supabase)
-- [x] Home dashboard with search and filters
-- [x] Destination detail + **Destination Chat** (profile-aware AI guide)
-- [x] AI itinerary generation grounded in research + routing + dietary rules
-- [x] Itinerary curation against the research catalog
-- [x] Restaurant recommendations with strict dietary filtering
-- [x] Stay search (Nominatim + Google fallback)
-- [x] AI-generated checklists, synced via Supabase
-- [x] Saved trips (**My Trips**)
-- [x] **In-trip Companion** with local itinerary edits and alternative suggestions
-- [x] A complete FastAPI backend (exists, runs, has tests — but unused by the app)
-- [x] Supabase migrations for trips, checklists, restaurants
-
-**Partial / scaffolded:**
-- [ ] **Explore** — UI exists but routes to the Food screen; most tiles are "Implementing Soon"
-- [ ] **Profile settings** — several rows are placeholders
-
-**Not started / launch blockers:**
-- [ ] **Backend ↔ mobile integration** (today the app calls OpenAI + Supabase directly)
-- [ ] **Securing the OpenAI key** behind the backend ← do this first
-- [ ] **Post-trip Debrief / review flow** in the app
-- [ ] **Real offline mode** beyond the 3 bundled research files
-- [ ] **Monetisation** — trip passes (₹29–49), contextual ads, verified partners
-- [ ] **Data coverage** — only 3 destinations have research; the core promise needs a content pipeline
-- [ ] **Automated content generation** — research is hand-curated JSON; this won't scale to "all of India" manually
+- Configure the hosting environment and run the Supabase migrations and access tests in a test project.
+- Verify real citation quality and access with an editor account and a traveller account.
+- Build and test both platforms. Keep the API URL on HTTPS for distribution.
+- Some legacy settings and the Explore screen remain unfinished.
 
 ---
 

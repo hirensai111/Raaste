@@ -1,14 +1,15 @@
-import os
 from typing import AsyncIterator
 
 from openai import AsyncOpenAI
 
 from app.config import settings
+from app.research.local_model import LocalError, generate
 
 
 class AIService:
     def __init__(self):
-        self.client = AsyncOpenAI(api_key=settings.openai_api_key or os.getenv("OPENAI_API_KEY"))
+        self.client = (AsyncOpenAI(api_key=settings.openai_api_key)
+                       if settings.ai_provider == "openai" and settings.openai_api_key else None)
 
     async def ask(
         self,
@@ -16,11 +17,17 @@ class AIService:
         user_message: str,
         temperature: float = 0.7,
     ) -> str:
-        if not self.client.api_key:
+        if settings.ai_provider == "ollama":
+            try:
+                text, _ = await generate(system_prompt, user_message, max_tokens=1200)
+                return text
+            except LocalError:
+                return "The local guide is unavailable. Check Ollama and try again."
+        if not self.client:
             return "AI service is not configured. Please set OPENAI_API_KEY."
 
         response = await self.client.chat.completions.create(
-            model="gpt-4o-mini",
+            model=settings.openai_model,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_message},
@@ -34,12 +41,15 @@ class AIService:
         system_prompt: str,
         user_message: str,
     ) -> AsyncIterator[str]:
-        if not self.client.api_key:
+        if settings.ai_provider == "ollama":
+            yield await self.ask(system_prompt, user_message)
+            return
+        if not self.client:
             yield "AI service is not configured. Please set OPENAI_API_KEY."
             return
 
         stream = await self.client.chat.completions.create(
-            model="gpt-4o-mini",
+            model=settings.openai_model,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_message},

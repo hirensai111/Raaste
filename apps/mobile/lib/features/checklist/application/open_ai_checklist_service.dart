@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:raaste/core/network/raaste_api.dart';
 
 import 'package:raaste/features/trip/domain/models/saved_trip.dart';
 
@@ -14,7 +14,7 @@ class OpenAiChecklistException implements Exception {
 }
 
 /// Generates rich, trip-specific checklist content via the OpenAI Responses API.
-/// The output is a normalized JSON map (see [_checklistSchema]) that the
+/// The output is a normalized JSON map from the backend that the
 /// checklist UI renders directly as a checkable list.
 ///
 /// The repository falls back to its built-in static content if this throws,
@@ -22,17 +22,7 @@ class OpenAiChecklistException implements Exception {
 class OpenAiChecklistService {
   final Dio _dio;
 
-  OpenAiChecklistService({Dio? dio})
-    : _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              baseUrl: 'https://api.openai.com/v1',
-              connectTimeout: const Duration(seconds: 20),
-              receiveTimeout: const Duration(seconds: 60),
-              headers: {'Content-Type': 'application/json'},
-            ),
-          );
+  OpenAiChecklistService({Dio? dio}) : _dio = dio ?? RaasteApi.client();
 
   /// Generates checklist content for [trip] for the given [checklistType]
   /// (`pre_trip`, `in_trip_daily`, or `post_trip`).
@@ -59,31 +49,10 @@ class OpenAiChecklistService {
   }
 
   Future<Map<String, dynamic>> _request(String prompt) async {
-    final apiKey = dotenv.env['OPENAI_API_KEY']?.trim();
-    if (apiKey == null || apiKey.isEmpty) {
-      throw const OpenAiChecklistException(
-        'Add OPENAI_API_KEY in .env to generate AI checklists.',
-      );
-    }
-
-    final model = dotenv.env['OPENAI_MODEL']?.trim();
-
     try {
       final response = await _dio.post<Map<String, dynamic>>(
-        '/responses',
-        data: {
-          'model': model?.isNotEmpty == true ? model : 'gpt-4.1-mini',
-          'input': prompt,
-          'text': {
-            'format': {
-              'type': 'json_schema',
-              'name': 'trip_checklist',
-              'strict': true,
-              'schema': _checklistSchema,
-            },
-          },
-        },
-        options: Options(headers: {'Authorization': 'Bearer $apiKey'}),
+        '/research/responses',
+        data: {'input': prompt, 'task': 'trip_checklist'},
       );
 
       final text = _extractOutputText(response.data ?? <String, dynamic>{});
@@ -94,7 +63,7 @@ class OpenAiChecklistService {
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
         throw const OpenAiChecklistException(
-          'OpenAI rejected the API key. Check OPENAI_API_KEY in .env.',
+          'Sign in again to use trip planning.',
         );
       }
       throw const OpenAiChecklistException(
@@ -395,48 +364,4 @@ Return only JSON matching the schema.
               .toList(),
     };
   }
-
-  static const Map<String, dynamic> _checklistSchema = {
-    'type': 'object',
-    'additionalProperties': false,
-    'required': ['title', 'intro', 'sections'],
-    'properties': {
-      'title': {'type': 'string'},
-      'intro': {'type': 'string'},
-      'sections': {
-        'type': 'array',
-        'minItems': 4,
-        'maxItems': 6,
-        'items': {
-          'type': 'object',
-          'additionalProperties': false,
-          'required': ['name', 'emoji', 'context', 'items'],
-          'properties': {
-            'name': {'type': 'string'},
-            'emoji': {'type': 'string'},
-            'context': {'type': 'string'},
-            'items': {
-              'type': 'array',
-              'minItems': 2,
-              'maxItems': 6,
-              'items': {
-                'type': 'object',
-                'additionalProperties': false,
-                'required': ['text', 'detail', 'priority', 'action_label'],
-                'properties': {
-                  'text': {'type': 'string'},
-                  'detail': {'type': 'string'},
-                  'priority': {
-                    'type': 'string',
-                    'enum': ['critical', 'high', 'medium', 'low'],
-                  },
-                  'action_label': {'type': 'string'},
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  };
 }

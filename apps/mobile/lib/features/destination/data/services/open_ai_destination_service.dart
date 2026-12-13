@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:raaste/core/network/raaste_api.dart';
 
 import 'package:raaste/features/destination/data/services/itinerary_curation_service.dart';
 import 'package:raaste/features/destination/domain/models/destination_guide.dart';
@@ -42,17 +42,7 @@ class TripAlternativeSuggestion {
 class OpenAiDestinationService {
   final Dio _dio;
 
-  OpenAiDestinationService({Dio? dio})
-    : _dio =
-          dio ??
-          Dio(
-            BaseOptions(
-              baseUrl: 'https://api.openai.com/v1',
-              connectTimeout: const Duration(seconds: 20),
-              receiveTimeout: const Duration(seconds: 60),
-              headers: {'Content-Type': 'application/json'},
-            ),
-          );
+  OpenAiDestinationService({Dio? dio}) : _dio = dio ?? RaasteApi.client();
 
   Future<DestinationGuide> generateGuideFromResearch(
     TripIntake intake,
@@ -173,31 +163,10 @@ class OpenAiDestinationService {
     required TripIntake fallbackIntake,
     required String existingId,
   }) async {
-    final apiKey = dotenv.env['OPENAI_API_KEY']?.trim();
-    if (apiKey == null || apiKey.isEmpty) {
-      throw const OpenAiGuideException(
-        'Add OPENAI_API_KEY in .env to generate AI destination guides.',
-      );
-    }
-
-    final model = dotenv.env['OPENAI_MODEL']?.trim();
-
     try {
       final response = await _dio.post<Map<String, dynamic>>(
-        '/responses',
-        data: {
-          'model': model?.isNotEmpty == true ? model : 'gpt-4.1-mini',
-          'input': prompt,
-          'text': {
-            'format': {
-              'type': 'json_schema',
-              'name': 'destination_itinerary',
-              'strict': true,
-              'schema': _guideSchema,
-            },
-          },
-        },
-        options: Options(headers: {'Authorization': 'Bearer $apiKey'}),
+        '/research/responses',
+        data: {'input': prompt, 'task': 'destination_itinerary'},
       );
 
       final text = _extractOutputText(response.data ?? <String, dynamic>{});
@@ -218,9 +187,7 @@ class OpenAiDestinationService {
       rethrow;
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
-        throw const OpenAiGuideException(
-          'OpenAI rejected the API key. Check OPENAI_API_KEY in .env.',
-        );
+        throw const OpenAiGuideException('Sign in again to use trip planning.');
       }
       throw const OpenAiGuideException(
         'AI itinerary generation is unavailable right now. Please try again.',
@@ -268,7 +235,7 @@ User intake:
 ${jsonEncode(intake.toJson())}
 
 Curated Raaste research JSON:
-${jsonEncode(research.toPromptJson())}
+${jsonEncode(research.planningContext(query: intake.interests.join(' '), days: expectedDays ?? 3))}
 
 Computed Google route timing context:
 ${jsonEncode(timingContext.toJson())}
@@ -497,7 +464,7 @@ Hyderabad-specific planning rules from the new Raaste research:
             : '''
 
 Curated Raaste research JSON:
-${jsonEncode(research.toPromptJson())}
+${jsonEncode(research.planningContext(query: editRequest, days: guide.itineraryDays.length))}
 
 Research usage guide:
 ${_researchUsageGuide(research, guide.intake)}
@@ -597,35 +564,17 @@ Return only JSON matching the schema.
     required Map<String, dynamic> researchContext,
     required String request,
   }) async {
-    final apiKey = dotenv.env['OPENAI_API_KEY']?.trim();
-    if (apiKey == null || apiKey.isEmpty) {
-      throw const OpenAiGuideException(
-        'Add OPENAI_API_KEY in .env to suggest trip alternatives.',
-      );
-    }
-
-    final model = dotenv.env['OPENAI_MODEL']?.trim();
-
     try {
       final response = await _dio.post<Map<String, dynamic>>(
-        '/responses',
+        '/research/responses',
         data: {
-          'model': model?.isNotEmpty == true ? model : 'gpt-4.1-mini',
           'input': _alternativePrompt(
             guide: guide,
             researchContext: researchContext,
             request: request,
           ),
-          'text': {
-            'format': {
-              'type': 'json_schema',
-              'name': 'trip_alternatives',
-              'strict': true,
-              'schema': _alternativesSchema,
-            },
-          },
+          'task': 'trip_alternatives',
         },
-        options: Options(headers: {'Authorization': 'Bearer $apiKey'}),
       );
 
       final text = _extractOutputText(response.data ?? <String, dynamic>{});
@@ -647,9 +596,7 @@ Return only JSON matching the schema.
       rethrow;
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
-        throw const OpenAiGuideException(
-          'OpenAI rejected the API key. Check OPENAI_API_KEY in .env.',
-        );
+        throw const OpenAiGuideException('Sign in again to use trip planning.');
       }
       final detail = _openAiErrorMessage(e.response?.data);
       if (detail != null) {
@@ -703,26 +650,16 @@ Return only JSON matching the schema.
     required List<Map<String, String>> history,
     required String question,
   }) async {
-    final apiKey = dotenv.env['OPENAI_API_KEY']?.trim();
-    if (apiKey == null || apiKey.isEmpty) {
-      throw const OpenAiGuideException(
-        'Add OPENAI_API_KEY in .env to use the companion.',
-      );
-    }
-
-    final model = dotenv.env['OPENAI_MODEL']?.trim();
     final systemPrompt = _companionSystemPrompt(tripContext, researchContext);
 
     try {
       final response = await _dio.post<Map<String, dynamic>>(
-        '/responses',
+        '/research/responses',
         data: {
-          'model': model?.isNotEmpty == true ? model : 'gpt-4.1-mini',
           'instructions': systemPrompt,
           'input': _companionConversationInput(history, question),
-          'max_output_tokens': 600,
+          'task': 'companion',
         },
-        options: Options(headers: {'Authorization': 'Bearer $apiKey'}),
       );
 
       final content = _extractOutputText(response.data ?? <String, dynamic>{});
@@ -736,9 +673,7 @@ Return only JSON matching the schema.
       rethrow;
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
-        throw const OpenAiGuideException(
-          'OpenAI rejected the API key. Check OPENAI_API_KEY in .env.',
-        );
+        throw const OpenAiGuideException('Sign in again to use trip planning.');
       }
       final detail = _openAiErrorMessage(e.response?.data);
       if (detail != null) {
@@ -824,154 +759,4 @@ How to answer:
         text.contains('same day') ||
         text.contains('day trip');
   }
-
-  static const Map<String, dynamic> _alternativesSchema = {
-    'type': 'object',
-    'additionalProperties': false,
-    'required': ['alternatives'],
-    'properties': {
-      'alternatives': {
-        'type': 'array',
-        'minItems': 1,
-        'maxItems': 4,
-        'items': {
-          'type': 'object',
-          'additionalProperties': false,
-          'required': ['title', 'reason', 'editRequest'],
-          'properties': {
-            'title': {'type': 'string'},
-            'reason': {'type': 'string'},
-            'editRequest': {'type': 'string'},
-          },
-        },
-      },
-    },
-  };
-  static const Map<String, dynamic> _guideSchema = {
-    'type': 'object',
-    'additionalProperties': false,
-    'required': [
-      'destinationName',
-      'intake',
-      'overview',
-      'itineraryDays',
-      'disclaimers',
-    ],
-    'properties': {
-      'destinationName': {'type': 'string'},
-      'intake': {
-        'type': 'object',
-        'additionalProperties': false,
-        'required': [
-          'destination',
-          'sourceId',
-          'displayAddress',
-          'lat',
-          'lon',
-          'dates',
-          'landingTime',
-          'departureTime',
-          'stayNameOrAddress',
-          'stayLat',
-          'stayLon',
-          'peopleCount',
-          'travelMode',
-          'pacePreference',
-          'interests',
-          'dietaryPreference',
-        ],
-        'properties': {
-          'destination': {'type': 'string'},
-          'sourceId': {'type': 'string'},
-          'displayAddress': {'type': 'string'},
-          'lat': {
-            'type': ['number', 'null'],
-          },
-          'lon': {
-            'type': ['number', 'null'],
-          },
-          'dates': {'type': 'string'},
-          'landingTime': {'type': 'string'},
-          'departureTime': {'type': 'string'},
-          'stayNameOrAddress': {'type': 'string'},
-          'stayLat': {
-            'type': ['number', 'null'],
-          },
-          'stayLon': {
-            'type': ['number', 'null'],
-          },
-          'peopleCount': {'type': 'integer'},
-          'travelMode': {'type': 'string'},
-          'pacePreference': {'type': 'string'},
-          'interests': {
-            'type': 'array',
-            'items': {'type': 'string'},
-          },
-          'dietaryPreference': {'type': 'string'},
-        },
-      },
-      'overview': {
-        'type': 'object',
-        'additionalProperties': false,
-        'required': ['summary', 'bestTimeToVisit', 'howToGetThere'],
-        'properties': {
-          'summary': {'type': 'string'},
-          'bestTimeToVisit': {'type': 'string'},
-          'howToGetThere': {'type': 'string'},
-        },
-      },
-      'itineraryDays': {
-        'type': 'array',
-        'minItems': 1,
-        'maxItems': 14,
-        'items': {
-          'type': 'object',
-          'additionalProperties': false,
-          'required': ['dayNumber', 'title', 'subtitle', 'stops'],
-          'properties': {
-            'dayNumber': {'type': 'integer'},
-            'title': {'type': 'string'},
-            'subtitle': {'type': 'string'},
-            'stops': {
-              'type': 'array',
-              'minItems': 2,
-              'maxItems': 7,
-              'items': {
-                'type': 'object',
-                'additionalProperties': false,
-                'required': [
-                  'time',
-                  'title',
-                  'description',
-                  'type',
-                  'sourceId',
-                  'lat',
-                  'lon',
-                ],
-                'properties': {
-                  'time': {'type': 'string'},
-                  'title': {'type': 'string'},
-                  'description': {'type': 'string'},
-                  'type': {'type': 'string'},
-                  'sourceId': {'type': 'string'},
-                  'lat': {
-                    'type': ['number', 'null'],
-                  },
-                  'lon': {
-                    'type': ['number', 'null'],
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-      'disclaimers': {
-        'type': 'array',
-        'minItems': 2,
-        'maxItems': 4,
-        'items': {'type': 'string'},
-      },
-    },
-  };
 }

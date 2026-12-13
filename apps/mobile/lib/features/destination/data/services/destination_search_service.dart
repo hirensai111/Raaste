@@ -19,6 +19,7 @@ class DestinationSearchService {
     final query = input.trim().toLowerCase();
     if (query.length < 2) return const [];
 
+    await _researchService.catalog?.refresh();
     final destinations = _researchService.availableDestinations();
     final results = <PlaceSuggestion>[];
 
@@ -35,6 +36,11 @@ class DestinationSearchService {
     }
 
     return results;
+  }
+
+  Future<PlaceSuggestion?> findReviewedDestination(String input) async {
+    await _researchService.catalog?.refresh();
+    return findCuratedDestination(input);
   }
 
   PlaceSuggestion? findCuratedDestination(String input) {

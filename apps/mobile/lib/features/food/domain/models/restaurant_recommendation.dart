@@ -110,7 +110,7 @@ class RestaurantRecommendation {
       jainAvailable: dietary['jain_available'] as bool? ?? false,
       halalCertified: dietary['halal'] as bool? ?? false,
       veganOptions: dietary['vegan_options'] as bool? ?? false,
-      nonVegAvailable: dietary['non_veg_available'] as bool? ?? true,
+      nonVegAvailable: dietary['non_veg_available'] as bool? ?? false,
       priceRange: json['price_range'] as String? ?? '',
       priceForTwo: json['price_for_two'] as String? ?? '',
       area: location['area'] as String? ?? '',
@@ -122,7 +122,7 @@ class RestaurantRecommendation {
           location['google_maps_query'] as String? ??
           name,
       cashOnly: practical['cash_only'] as bool? ?? false,
-      upiAccepted: practical['upi_accepted'] as bool? ?? true,
+      upiAccepted: practical['upi_accepted'] as bool? ?? false,
       reservationRequired: practical['reservation_required'] as bool? ?? false,
       reservationNote: practical['reservation_note'] as String? ?? '',
       parking: practical['parking'] as String? ?? '',

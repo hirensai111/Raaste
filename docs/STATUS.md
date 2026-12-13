@@ -1,6 +1,8 @@
 # Raaste — Status & Gap Analysis
 
-_Last updated: 2026-06-28_
+_Historical assessment from 2026-06-28_
+
+> The sections below describe the June build. For the current research pipeline, server-side AI, mobile catalogue, trip feedback and release checks, use [Research Studio](RESEARCH.md) and the [project README](../README.md). The old cost estimates and direct mobile AI configuration are obsolete.
 
 This is the honest internal picture of what Raaste actually is today: what works end-to-end, what's scaffolded, what's missing, and what has to happen before a real launch. The marketing-facing summary lives in the README; this doc is the unvarnished version for whoever is building.
 

@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:raaste/config/routes.dart';
+import 'package:raaste/core/di/injection.dart';
+import 'package:raaste/features/home/presentation/widgets/city_guides.dart';
+import 'package:raaste/features/research/published_catalog.dart';
+import 'package:raaste/features/research/research_api.dart';
+import 'package:raaste/features/research/research_studio.dart';
 import 'package:raaste/shared/widgets/raaste_nav_shell.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -12,6 +17,9 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  late final _api = getIt<ResearchApi>();
+  late final _isEditor = _api.isEditor();
+
   Future<void> _openProfileRoute(String route) async {
     await context.push(route);
     if (mounted) setState(() {});
@@ -76,32 +84,86 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 () =>
                                     _openProfileRoute(AppRoutes.changePassword),
                           ),
-                          const _SettingsItemData(
-                            icon: Icons.mail_outline_rounded,
-                            title: 'Email Preferences',
-                            subtitle: 'Manage email notifications',
-                          ),
                         ],
                       ),
+                      if (user != null)
+                        FutureBuilder<bool>(
+                          future: _isEditor,
+                          builder:
+                              (context, result) =>
+                                  result.data != true
+                                      ? const SizedBox.shrink()
+                                      : Padding(
+                                        padding: const EdgeInsets.only(top: 18),
+                                        child: _SettingsGroup(
+                                          items: [
+                                            _SettingsItemData(
+                                              icon:
+                                                  Icons.travel_explore_rounded,
+                                              title: 'Research studio',
+                                              subtitle:
+                                                  'Review sources and publish guides',
+                                              onTap:
+                                                  () => Navigator.push(
+                                                    context,
+                                                    MaterialPageRoute<void>(
+                                                      builder:
+                                                          (_) => ResearchStudio(
+                                                            api: _api,
+                                                            onPublished:
+                                                                getIt<
+                                                                      PublishedCatalog
+                                                                    >()
+                                                                    .invalidate,
+                                                          ),
+                                                    ),
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                        ),
                       const SizedBox(height: 24),
-                      const _SectionTitle('Support'),
+                      const _SectionTitle('Your guides'),
                       const SizedBox(height: 12),
-                      const _SettingsGroup(
+                      _SettingsGroup(
                         items: [
                           _SettingsItemData(
-                            icon: Icons.help_outline_rounded,
-                            title: 'Help & Support',
-                            subtitle: 'Get help for your queries',
+                            icon: Icons.auto_stories_outlined,
+                            title: 'How guides are checked',
+                            subtitle: 'Sources, dates and dietary information',
+                            onTap: () => _showGuideHelp(context),
                           ),
                           _SettingsItemData(
-                            icon: Icons.chat_bubble_outline_rounded,
-                            title: 'Send Feedback',
-                            subtitle: 'Help us improve Raaste',
+                            icon: Icons.rate_review_outlined,
+                            title: 'Trip feedback',
+                            subtitle: 'Choose a saved trip to report a change',
+                            onTap: () => context.go(AppRoutes.trips),
+                          ),
+                          _SettingsItemData(
+                            icon: Icons.photo_camera_outlined,
+                            title: 'Photo credits',
+                            subtitle: 'Meet the photographers',
+                            onTap: () => showPhotoCredits(context),
                           ),
                           _SettingsItemData(
                             icon: Icons.info_outline_rounded,
                             title: 'About Raaste',
-                            subtitle: 'Learn more about the app',
+                            subtitle: 'App information and licences',
+                            onTap:
+                                () => showAboutDialog(
+                                  context: context,
+                                  applicationName: 'Raaste',
+                                  applicationIcon: const Icon(
+                                    Icons.explore_outlined,
+                                    size: 40,
+                                  ),
+                                  children: const [
+                                    Text(
+                                      'Plan a trip in India, keep your itinerary close and share what you find along the way.',
+                                    ),
+                                  ],
+                                ),
                           ),
                         ],
                       ),
@@ -189,72 +251,90 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 }
 
+void _showGuideHelp(BuildContext context) {
+  showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    useSafeArea: true,
+    isScrollControlled: true,
+    builder:
+        (_) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+            children: [
+              Text(
+                'Using city guides',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 16),
+              for (final tip in const [
+                (
+                  'Read the evidence',
+                  'Tap Sources on a published city guide to see the links and last check. Older guides bundled with the app may have no source list.',
+                ),
+                (
+                  'Check before you go',
+                  'Editors review each new guide. Prices, hours and closures can still change. Check with the operator before booking.',
+                ),
+                (
+                  'Tell restaurants what you need',
+                  'A dietary label can apply to a specific branch. Ask the restaurant directly about ingredients, preparation and cross-contact.',
+                ),
+                (
+                  'Share a change',
+                  'In Trips, choose Trip feedback on a saved plan. An editor reviews your report before using it to guide further research.',
+                ),
+              ]) ...[
+                Text(
+                  tip.$1,
+                  style: const TextStyle(
+                    color: RaasteShellColors.ink,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  tip.$2,
+                  style: const TextStyle(
+                    color: RaasteShellColors.muted,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 18),
+              ],
+            ],
+          ),
+        ),
+  );
+}
+
 class _ProfileHeader extends StatelessWidget {
   const _ProfileHeader();
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              LayoutBuilder(
-                builder:
-                    (context, c) => Text(
-                      'Profile',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: RaasteShellColors.ink,
-                        fontFamily: 'serif',
-                        fontSize: c.maxWidth < 280 ? 32 : 38,
-                        fontWeight: FontWeight.w700,
-                        height: 1,
-                      ),
-                    ),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'Manage your details and preferences',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: RaasteShellColors.muted,
-                  fontSize: 15,
-                  height: 1.3,
-                ),
-              ),
-            ],
+  Widget build(BuildContext context) => Row(
+    children: [
+      const Expanded(
+        child: Text(
+          'Profile',
+          style: TextStyle(
+            color: RaasteShellColors.ink,
+            fontFamily: 'serif',
+            fontSize: 36,
+            fontWeight: FontWeight.w700,
+            height: 1.1,
           ),
         ),
-        const SizedBox(width: 12),
-        Material(
-          color: RaasteShellColors.surface,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () => showImplementingSoon(context),
-            child: Container(
-              height: 46,
-              width: 46,
-              decoration: BoxDecoration(
-                border: Border.all(color: RaasteShellColors.outline),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.notifications_none_rounded,
-                color: Colors.black87,
-                size: 24,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+      ),
+      IconButton.outlined(
+        tooltip: 'Guide help',
+        onPressed: () => _showGuideHelp(context),
+        icon: const Icon(Icons.help_outline_rounded),
+      ),
+    ],
+  );
 }
 
 class _ProfileIdentityCard extends StatelessWidget {
@@ -459,7 +539,7 @@ class _SettingsRow extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: item.onTap ?? () => showImplementingSoon(context),
+        onTap: item.onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 17),
           child: Row(
@@ -514,13 +594,13 @@ class _SettingsItemData {
   final IconData icon;
   final String title;
   final String subtitle;
-  final VoidCallback? onTap;
+  final VoidCallback onTap;
 
   const _SettingsItemData({
     required this.icon,
     required this.title,
     required this.subtitle,
-    this.onTap,
+    required this.onTap,
   });
 }
 

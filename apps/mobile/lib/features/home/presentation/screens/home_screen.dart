@@ -7,8 +7,7 @@ import 'package:raaste/config/routes.dart';
 import 'package:raaste/core/di/injection.dart';
 import 'package:raaste/features/destination/data/services/destination_search_service.dart';
 import 'package:raaste/features/destination/domain/models/place_suggestion.dart';
-import 'package:raaste/features/home/domain/models/popular_attraction.dart';
-import 'package:raaste/features/home/presentation/widgets/popular_destination_image.dart';
+import 'package:raaste/features/home/presentation/widgets/city_guides.dart';
 import 'package:raaste/features/trip/data/repositories/saved_trip_repository.dart';
 import 'package:raaste/features/trip/domain/models/saved_trip.dart';
 import 'package:raaste/shared/widgets/raaste_nav_shell.dart';
@@ -22,7 +21,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  String _firstName = 'Hiren';
+  String _firstName = 'traveller';
 
   @override
   void initState() {
@@ -74,17 +73,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     delegate: SliverChildListDelegate.fixed([
                       _Header(firstName: _firstName),
                       const SizedBox(height: 18),
-                      const _PlannerHero(),
-                      const SizedBox(height: 16),
-                      const _PreferenceChips(),
-                      const SizedBox(height: 18),
-                      const _PhaseCards(),
-                      const SizedBox(height: 16),
+                      _PlannerHero(firstName: _firstName),
+                      const SizedBox(height: 22),
                       const _CurrentTripCard(),
-                      const SizedBox(height: 20),
-                      const _PopularHeader(),
-                      const SizedBox(height: 12),
-                      const _PopularDestinations(),
+                      const SizedBox(height: 8),
+                      const CityGuides(),
                     ]),
                   ),
                 ),
@@ -104,89 +97,40 @@ class _Header extends StatelessWidget {
   const _Header({required this.firstName});
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Hi, $firstName',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: RaasteShellColors.muted,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
-                  height: 1,
-                ),
-              ),
-              const SizedBox(height: 6),
-              LayoutBuilder(
-                builder: (context, c) {
-                  final compact = c.maxWidth < 300;
-                  final logoSize = compact ? 44.0 : 52.0;
-                  final wordmarkSize = compact ? 38.0 : 46.0;
-
-                  return Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image.asset(
-                          'assets/images/raaste_logo.png',
-                          width: logoSize,
-                          height: logoSize,
-                          fit: BoxFit.contain,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Flexible(
-                        child: FittedBox(
-                          alignment: Alignment.centerLeft,
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            'Raaste',
-                            style: TextStyle(
-                              color: RaasteShellColors.ink,
-                              fontFamily: 'serif',
-                              fontSize: wordmarkSize,
-                              fontWeight: FontWeight.w700,
-                              height: 1,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Smart guide. Local insights. Better journeys.',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: RaasteShellColors.muted,
-                  fontSize: 13,
-                  height: 1,
-                ),
-              ),
-            ],
+  Widget build(BuildContext context) => Row(
+    children: [
+      const CircleAvatar(
+        radius: 20,
+        backgroundColor: RaasteShellColors.ink,
+        child: Icon(Icons.explore_outlined, color: Color(0xFFFFE6BB), size: 28),
+      ),
+      const SizedBox(width: 10),
+      const Expanded(
+        child: Text(
+          'Raaste',
+          style: TextStyle(
+            color: RaasteShellColors.ink,
+            fontFamily: 'serif',
+            fontWeight: FontWeight.w700,
+            fontSize: 32,
+            letterSpacing: -1,
           ),
         ),
-        const SizedBox(width: 12),
-        _ProfileInitialAvatar(firstName: firstName),
-      ],
-    );
-  }
+      ),
+      InkWell(
+        onTap: () => context.go(AppRoutes.profile),
+        borderRadius: BorderRadius.circular(30),
+        child: _ProfileInitialAvatar(firstName: firstName),
+      ),
+    ],
+  );
 }
 
 // Planner Hero
 
 class _PlannerHero extends StatefulWidget {
-  const _PlannerHero();
+  final String firstName;
+  const _PlannerHero({required this.firstName});
 
   @override
   State<_PlannerHero> createState() => _PlannerHeroState();
@@ -237,12 +181,12 @@ class _PlannerHeroState extends State<_PlannerHero> {
           _suggestions = results;
           _searchError =
               results.isEmpty
-                  ? 'Raaste currently supports Hyderabad, Lonavala, and Varanasi.'
+                  ? 'No reviewed guide found. Try another city.'
                   : null;
           _isSearching = false;
         });
       } on DestinationSearchException catch (e) {
-        if (!mounted) return;
+        if (!mounted || _controller.text.trim() != query) return;
         setState(() {
           _suggestions = const [];
           _searchError = e.message;
@@ -262,11 +206,12 @@ class _PlannerHeroState extends State<_PlannerHero> {
     _focusNode.unfocus();
   }
 
-  void _startPlanning() {
+  Future<void> _startPlanning() async {
     final typedDestination = _controller.text.trim();
     final suggestion =
         _selectedSuggestion ??
-        _searchService.findCuratedDestination(typedDestination);
+        await _searchService.findReviewedDestination(typedDestination);
+    if (!mounted || typedDestination != _controller.text.trim()) return;
     final destination = suggestion?.name ?? typedDestination;
     if (destination.isEmpty) {
       ScaffoldMessenger.of(context)
@@ -277,191 +222,155 @@ class _PlannerHeroState extends State<_PlannerHero> {
       return;
     }
 
-    if (suggestion == null ||
-        suggestion.lat == null ||
-        suggestion.lon == null) {
+    if (suggestion == null) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
           const SnackBar(
-            content: Text(
-              'Choose Hyderabad, Lonavala, or Varanasi from Raaste destinations',
-            ),
+            content: Text('Choose a destination from the search results'),
           ),
         );
       return;
     }
 
-    final uri = Uri(
-      path: AppRoutes.destinationChat,
-      queryParameters: {
-        'destination': destination,
-        'sourceId': suggestion.sourceId,
-        'displayAddress': suggestion.displayAddress,
-        'lat': suggestion.lat.toString(),
-        'lon': suggestion.lon.toString(),
-      },
-    );
-    context.go(uri.toString());
+    openPlanner(context, suggestion);
   }
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final w = constraints.maxWidth;
-        final showSuggestions =
-            _isSearching || _searchError != null || _suggestions.isNotEmpty;
-        final heroHeight =
-            showSuggestions
-                ? (w * 1.02).clamp(350.0, 420.0).toDouble()
-                : (w * 0.62).clamp(224.0, 260.0).toDouble();
-        final compact = w < 390;
-        final innerPadding = compact ? 16.0 : 20.0;
-
-        return SizedBox(
-          height: heroHeight,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(26),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: Image.asset(
-                    'assets/images/home_hero_art.png',
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topRight,
-                  ),
+    final showSuggestions =
+        _isSearching || _searchError != null || _suggestions.isNotEmpty;
+    return Column(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: Image.asset(
+                  'assets/images/city_varanasi.jpg',
+                  fit: BoxFit.cover,
+                  alignment: Alignment.centerRight,
                 ),
-                const Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.centerRight,
-                        end: Alignment.centerLeft,
-                        colors: [
-                          Colors.transparent,
-                          Color(0xB8647A55),
-                          RaasteShellColors.sage,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned.fill(
-                  child: Padding(
-                    padding: EdgeInsets.all(innerPadding),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.travel_explore_rounded,
-                              color: RaasteShellColors.background,
-                              size: 24,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Where are you going?',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontFamily: 'serif',
-                                  fontSize: compact ? 20 : 22,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        _SearchBox(
-                          controller: _controller,
-                          focusNode: _focusNode,
-                          onChanged: _onQueryChanged,
-                          onSubmitted: _startPlanning,
-                        ),
-                        if (showSuggestions) ...[
-                          const SizedBox(height: 10),
-                          _SuggestionPanel(
-                            suggestions: _suggestions,
-                            isLoading: _isSearching,
-                            error: _searchError,
-                            onSelect: _selectSuggestion,
-                          ),
-                        ],
-                        const Spacer(),
-                        _PrimaryButton(
-                          label: 'Plan My Trip',
-                          icon: Icons.navigation_rounded,
-                          onTap: _startPlanning,
-                        ),
+              ),
+              const Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.bottomLeft,
+                      end: Alignment.topRight,
+                      colors: [
+                        Color(0xF40C251B),
+                        Color(0x89132821),
+                        Color(0x18000000),
                       ],
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 28, 18, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Hello, ${widget.firstName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFFFFE8C3),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: .2,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    const Text(
+                      'Where to next?',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontFamily: 'serif',
+                        fontSize: 35,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -1,
+                        height: 1.1,
+                      ),
+                    ),
+                    const SizedBox(height: 54),
+                    Material(
+                      color: const Color(0xFFFFFEFB),
+                      borderRadius: BorderRadius.circular(16),
+                      child: Row(
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(left: 14),
+                            child: Icon(
+                              Icons.search_rounded,
+                              color: RaasteShellColors.ink,
+                              size: 24,
+                            ),
+                          ),
+                          Expanded(
+                            child: TextField(
+                              controller: _controller,
+                              focusNode: _focusNode,
+                              onChanged: _onQueryChanged,
+                              textInputAction: TextInputAction.search,
+                              onSubmitted: (_) => _startPlanning(),
+                              style: const TextStyle(
+                                fontSize: 16,
+                                color: RaasteShellColors.ink,
+                              ),
+                              decoration: const InputDecoration(
+                                hintText: 'Search a city',
+                                filled: false,
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 17,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: IconButton.filled(
+                              tooltip: 'Plan my trip',
+                              style: IconButton.styleFrom(
+                                backgroundColor: RaasteShellColors.ink,
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed:
+                                  _controller.text.trim().isEmpty
+                                      ? () => _focusNode.requestFocus()
+                                      : _startPlanning,
+                              icon: const Icon(Icons.arrow_forward_rounded),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        );
-      },
-    );
-  }
-}
-
-class _SearchBox extends StatelessWidget {
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final ValueChanged<String> onChanged;
-  final VoidCallback onSubmitted;
-
-  const _SearchBox({
-    required this.controller,
-    required this.focusNode,
-    required this.onChanged,
-    required this.onSubmitted,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xEAFFFFFF),
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x26000000),
-            blurRadius: 12,
-            offset: Offset(0, 6),
+        ),
+        if (showSuggestions) ...[
+          const SizedBox(height: 8),
+          _SuggestionPanel(
+            suggestions: _suggestions,
+            isLoading: _isSearching,
+            error: _searchError,
+            onSelect: (suggestion) {
+              _selectSuggestion(suggestion);
+              _startPlanning();
+            },
           ),
         ],
-      ),
-      child: TextField(
-        controller: controller,
-        focusNode: focusNode,
-        onChanged: onChanged,
-        onSubmitted: (_) => onSubmitted(),
-        textInputAction: TextInputAction.search,
-        style: const TextStyle(
-          color: RaasteShellColors.ink,
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
-        ),
-        decoration: const InputDecoration(
-          hintText: 'Search Raaste destinations',
-          hintStyle: TextStyle(color: Colors.grey, fontWeight: FontWeight.w400),
-          prefixIcon: Icon(
-            Icons.search_rounded,
-            color: RaasteShellColors.ink,
-            size: 22,
-          ),
-          border: InputBorder.none,
-          contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 15),
-        ),
-      ),
+      ],
     );
   }
 }
@@ -600,205 +509,6 @@ class _SuggestionPanel extends StatelessWidget {
   }
 }
 
-class _PrimaryButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  const _PrimaryButton({
-    required this.label,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: RaasteShellColors.clay,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Icon(icon, color: Colors.white, size: 22),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// Preference Chips
-
-class _PreferenceChips extends StatelessWidget {
-  const _PreferenceChips();
-
-  @override
-  Widget build(BuildContext context) {
-    return const SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      physics: BouncingScrollPhysics(),
-      child: Row(
-        children: [
-          _Chip(icon: Icons.eco_rounded, label: 'Veg'),
-          _Chip(icon: Icons.back_hand_outlined, label: 'Jain'),
-          _ChipTextIcon(text: 'H', label: 'Halal'),
-          _Chip(icon: Icons.landscape_rounded, label: 'Nature'),
-          _Chip(icon: Icons.room_service_rounded, label: 'Food'),
-          _Chip(icon: Icons.account_balance_outlined, label: 'History'),
-        ],
-      ),
-    );
-  }
-}
-
-// Phase Cards
-
-class _PhaseCards extends StatelessWidget {
-  const _PhaseCards();
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final w = constraints.maxWidth;
-        final cardWidth = ((w - 24) / 2.2).clamp(164.0, 230.0);
-
-        return SizedBox(
-          height: 226,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: [
-                _PhaseCard(
-                  title: 'Before Trip',
-                  description:
-                      'Trip briefing, AI itinerary, transport choices, packing checklist',
-                  icon: Icons.work_outline_rounded,
-                  color: RaasteShellColors.sage,
-                  width: cardWidth,
-                ),
-                const SizedBox(width: 12),
-                _PhaseCard(
-                  title: 'During Trip',
-                  description:
-                      'Ask anything, nearby food, local tips, safety help, offline guide',
-                  icon: Icons.pin_drop_outlined,
-                  color: RaasteShellColors.clay,
-                  width: cardWidth,
-                ),
-                const SizedBox(width: 12),
-                _PhaseCard(
-                  title: 'After Trip',
-                  description:
-                      'Quick reviews, trip notes, feedback, saved memories',
-                  icon: Icons.camera_alt_outlined,
-                  color: const Color(0xFF6B6885),
-                  width: cardWidth,
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _PhaseCard extends StatelessWidget {
-  final String title;
-  final String description;
-  final IconData icon;
-  final Color color;
-  final double width;
-
-  const _PhaseCard({
-    required this.title,
-    required this.description,
-    required this.icon,
-    required this.color,
-    required this.width,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      height: 226,
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: RaasteShellColors.surface,
-        border: Border.all(color: RaasteShellColors.outline),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: const [
-          BoxShadow(
-            color: RaasteShellColors.shadow,
-            blurRadius: 14,
-            offset: Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          CircleAvatar(
-            radius: 22,
-            backgroundColor: color,
-            child: Icon(icon, color: Colors.white, size: 24),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: RaasteShellColors.ink,
-              fontFamily: 'serif',
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              height: 1.08,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: Text(
-              description,
-              maxLines: 5,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: RaasteShellColors.muted,
-                fontSize: 14,
-                height: 1.34,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _CurrentTripCard extends StatefulWidget {
   const _CurrentTripCard();
 
@@ -821,7 +531,7 @@ class _CurrentTripCardState extends State<_CurrentTripCard> {
         }
       }
 
-      return const _CurrentTripLookup();
+      return _CurrentTripLookup(trip: trips.firstOrNull);
     } on SavedTripException catch (error) {
       return _CurrentTripLookup(error: error.message);
     } catch (_) {
@@ -845,6 +555,7 @@ class _CurrentTripCardState extends State<_CurrentTripCard> {
         if (lookup.trip != null && lookup.range != null) {
           return _CurrentTripTile(trip: lookup.trip!, range: lookup.range!);
         }
+        if (lookup.trip != null) return _RecentTrip(trip: lookup.trip!);
 
         if (lookup.error != null) {
           return _NoCurrentTripCard(
@@ -854,13 +565,130 @@ class _CurrentTripCardState extends State<_CurrentTripCard> {
           );
         }
 
-        return const _NoCurrentTripCard(
-          title: 'No ongoing trips',
-          subtitle:
-              'Saved trips will appear here automatically when their travel dates are active.',
-          icon: Icons.luggage_rounded,
-        );
+        return const SizedBox.shrink();
       },
+    );
+  }
+}
+
+class _RecentTrip extends StatelessWidget {
+  const _RecentTrip({required this.trip});
+  final SavedTrip trip;
+
+  @override
+  Widget build(BuildContext context) {
+    final photo = cityPhoto(trip.destinationName);
+    final stops = trip.guide.itineraryDays.expand((day) => day.stops);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Last saved trip',
+                style: TextStyle(
+                  fontFamily: 'serif',
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  color: RaasteShellColors.ink,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => context.go(AppRoutes.trips),
+              child: const Text('My trips'),
+            ),
+          ],
+        ),
+        Material(
+          color: RaasteShellColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: RaasteShellColors.outline),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => _openCurrentTripItinerary(context, trip),
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child:
+                        photo != null
+                            ? Image.asset(
+                              photo,
+                              fit: BoxFit.cover,
+                              width: 78,
+                              height: 80,
+                            )
+                            : const SizedBox(
+                              width: 72,
+                              height: 76,
+                              child: ColoredBox(
+                                color: RaasteShellColors.surfaceAlt,
+                                child: Icon(
+                                  Icons.map_outlined,
+                                  color: RaasteShellColors.ink,
+                                ),
+                              ),
+                            ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          trip.destinationName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 18,
+                            color: RaasteShellColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _tripDateText(trip).isNotEmpty
+                              ? _tripDateText(trip)
+                              : '${stops.length} itinerary stops',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: RaasteShellColors.muted,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Open itinerary',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: RaasteShellColors.clay,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Open companion',
+                    onPressed: () => _openCurrentTripCompanion(context, trip),
+                    icon: const Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      color: RaasteShellColors.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1450,249 +1278,6 @@ DateTime _dateOnly(DateTime value) =>
     DateTime(value.year, value.month, value.day);
 // Popular Destinations
 
-class _PopularHeader extends StatelessWidget {
-  const _PopularHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Popular destinations',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: RaasteShellColors.ink,
-                  fontFamily: 'serif',
-                  fontSize: 24,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              SizedBox(height: 4),
-              Text(
-                'Top places people are planning across India',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: RaasteShellColors.muted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 10),
-        Material(
-          color: RaasteShellColors.ink,
-          borderRadius: BorderRadius.circular(99),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(99),
-            onTap: () => context.go(AppRoutes.popularAttractions),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'View more',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  SizedBox(width: 5),
-                  Icon(
-                    Icons.arrow_forward_rounded,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _PopularDestinations extends StatelessWidget {
-  const _PopularDestinations();
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final previewCount = constraints.maxWidth < 350 ? 1 : 2;
-        final attractions = popularAttractions.take(previewCount).toList();
-
-        if (previewCount == 1) {
-          return _PopularCard(attraction: attractions.first);
-        }
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var index = 0; index < attractions.length; index++) ...[
-              if (index > 0) const SizedBox(width: 12),
-              Expanded(
-                child: _PopularCard(
-                  attraction: attractions[index],
-                  compact: true,
-                ),
-              ),
-            ],
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _PopularCard extends StatelessWidget {
-  final PopularAttraction attraction;
-  final bool compact;
-
-  const _PopularCard({required this.attraction, this.compact = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFFFFFCF7),
-      borderRadius: BorderRadius.circular(22),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(22),
-        onTap: () => _openAttraction(context),
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border.all(color: RaasteShellColors.outline),
-            borderRadius: BorderRadius.circular(22),
-            boxShadow: const [
-              BoxShadow(
-                color: RaasteShellColors.shadow,
-                blurRadius: 18,
-                offset: Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              PopularDestinationImage(
-                attraction: attraction,
-                height: compact ? 104 : 150,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(22),
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.all(compact ? 12 : 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            attraction.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: RaasteShellColors.ink,
-                              fontFamily: 'serif',
-                              fontSize: compact ? 18 : 25,
-                              fontWeight: FontWeight.w700,
-                              height: 1.05,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        const Icon(
-                          Icons.chevron_right_rounded,
-                          color: RaasteShellColors.clay,
-                          size: 28,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 7),
-                    Text(
-                      attraction.location,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: RaasteShellColors.muted,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children:
-                          attraction.tags
-                              .take(compact ? 2 : 3)
-                              .map((tag) => _PopularTag(label: tag))
-                              .toList(),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _openAttraction(BuildContext context) {
-    final uri = Uri(
-      path: AppRoutes.destinationChat,
-      queryParameters: {
-        'destination': attraction.planningDestination,
-        'sourceId': attraction.sourceId,
-        'displayAddress': attraction.address,
-        'lat': attraction.lat.toString(),
-        'lon': attraction.lon.toString(),
-      },
-    );
-    context.go(uri.toString());
-  }
-}
-
-class _PopularTag extends StatelessWidget {
-  final String label;
-
-  const _PopularTag({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF3E8D8),
-        borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: RaasteShellColors.outline),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: RaasteShellColors.ink,
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-}
-
 class _ProfileInitialAvatar extends StatelessWidget {
   final String firstName;
 
@@ -1707,8 +1292,8 @@ class _ProfileInitialAvatar extends StatelessWidget {
     return Semantics(
       label: trimmedName.isEmpty ? 'Profile' : 'Profile for $trimmedName',
       child: Container(
-        height: 52,
-        width: 52,
+        height: 44,
+        width: 44,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: RaasteShellColors.surface,
@@ -1723,101 +1308,6 @@ class _ProfileInitialAvatar extends StatelessWidget {
             fontWeight: FontWeight.w800,
             height: 1,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  final IconData icon;
-  final String label;
-
-  const _Chip({required this.icon, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: RaasteShellColors.surface,
-          border: Border.all(color: RaasteShellColors.outline),
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: const [
-            BoxShadow(
-              color: RaasteShellColors.shadow,
-              blurRadius: 8,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: RaasteShellColors.sage, size: 18),
-            const SizedBox(width: 7),
-            Text(
-              label,
-              style: const TextStyle(
-                color: RaasteShellColors.muted,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ChipTextIcon extends StatelessWidget {
-  final String text;
-  final String label;
-
-  const _ChipTextIcon({required this.text, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: RaasteShellColors.surface,
-          border: Border.all(color: RaasteShellColors.outline),
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: const [
-            BoxShadow(
-              color: RaasteShellColors.shadow,
-              blurRadius: 8,
-              offset: Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              text,
-              style: const TextStyle(
-                color: RaasteShellColors.sage,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(width: 7),
-            Text(
-              label,
-              style: const TextStyle(
-                color: RaasteShellColors.muted,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
         ),
       ),
     );

@@ -26,6 +26,14 @@ services:
     volumes:
       - redis_data:/data
 
+  research-worker:
+    build: ./services/api
+    env_file: ./services/api/.env
+    restart: unless-stopped
+    command: python -m app.research.worker
+    volumes:
+      - ./services/api:/app
+
   api:
     build:
       context: ./services/api

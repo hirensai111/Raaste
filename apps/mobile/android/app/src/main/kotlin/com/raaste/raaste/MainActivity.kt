@@ -15,16 +15,23 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "openGoogleMapsDirections" -> {
                         val query = call.argument<String>("query")?.trim().orEmpty()
-                        result.success(query.isNotEmpty() && openGoogleMapsDirections(query))
+                        val originLat = call.argument<Double>("originLat")
+                        val originLon = call.argument<Double>("originLon")
+                        result.success(query.isNotEmpty() && openGoogleMapsDirections(query, originLat, originLon))
+                    }
+                    "openGoogleMapsSearch" -> {
+                        val query = call.argument<String>("query")?.trim().orEmpty()
+                        result.success(query.isNotEmpty() && openGoogleMapsSearch(query))
                     }
                     else -> result.notImplemented()
                 }
             }
     }
 
-    private fun openGoogleMapsDirections(query: String): Boolean {
+    private fun openGoogleMapsDirections(query: String, originLat: Double?, originLon: Double?): Boolean {
         val encodedQuery = Uri.encode(query)
-        val directionsUri = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$encodedQuery")
+        val origin = if (originLat != null && originLon != null) "&origin=$originLat,$originLon" else ""
+        val directionsUri = Uri.parse("https://www.google.com/maps/dir/?api=1$origin&destination=$encodedQuery")
         val mapsIntent = Intent(Intent.ACTION_VIEW, directionsUri).apply {
             setPackage("com.google.android.apps.maps")
         }
@@ -32,6 +39,19 @@ class MainActivity : FlutterActivity() {
         if (tryLaunch(mapsIntent)) return true
 
         val webIntent = Intent(Intent.ACTION_VIEW, directionsUri)
+        return tryLaunch(webIntent)
+    }
+
+    private fun openGoogleMapsSearch(query: String): Boolean {
+        val encodedQuery = Uri.encode(query)
+        val searchUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$encodedQuery")
+        val mapsIntent = Intent(Intent.ACTION_VIEW, searchUri).apply {
+            setPackage("com.google.android.apps.maps")
+        }
+
+        if (tryLaunch(mapsIntent)) return true
+
+        val webIntent = Intent(Intent.ACTION_VIEW, searchUri)
         return tryLaunch(webIntent)
     }
 

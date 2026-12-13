@@ -1,3 +1,6 @@
+from typing import Literal
+
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,6 +30,26 @@ class Settings(BaseSettings):
 
     openai_api_key: str | None = None
     openai_model: str = "gpt-4o-mini"
+
+    # A local request never falls through to a paid provider.
+    ai_provider: Literal["openai", "ollama"] = "ollama"
+    ollama_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "gemma3:4b"
+    ollama_context: int = Field(default=16384, ge=8192, le=131072)
+    searxng_url: str | None = None
+    research_contact: str = ""
+
+    # Research uses a separate, web-search capable model. Never expose these
+    # settings or the service role to the mobile client.
+    research_model: str = "gpt-5.4-mini"
+    research_admin_emails: str = ""
+    research_trusted_hosts: str = ""
+    research_local_db: str | None = None
+    research_auto_refresh: bool = True
+    research_daily_limit: int = 6
+    planning_daily_limit: int = 24
+    google_maps_api_key: str | None = None
+    research_check_places: bool = False
 
     cors_origins: list[str] = ["*"]
 

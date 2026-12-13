@@ -1,0 +1,43 @@
+name: Mobile verification
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mobile:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+          cache: true
+      - name: Prepare non-production configuration
+        run: |
+          cp .env.example .env
+          flutter pub get
+          dart tool/public_config.dart
+      - run: flutter analyze --no-pub lib test tool
+      - run: flutter test --no-pub
+      - if: runner.os == 'macOS'
+        name: Build for iOS Simulator
+        run: flutter build ios --simulator --debug --no-pub
+      - if: runner.os == 'Linux'
+        name: Build Android
+        run: flutter build apk --debug --no-pub

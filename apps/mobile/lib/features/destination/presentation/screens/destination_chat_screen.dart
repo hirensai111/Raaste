@@ -336,7 +336,7 @@ class _DestinationChatScreenState extends State<DestinationChatScreen> {
       final research = await _research.loadForIntake(intake);
       if (research == null) {
         throw const OpenAiGuideException(
-          'Raaste can only plan trips for Hyderabad, Lonavala, and Varanasi right now.',
+          'This destination guide is unavailable. Reconnect or choose a current guide.',
         );
       }
 
@@ -719,7 +719,7 @@ Apply these changes to the trip intake. Regenerate route-aware itinerary timings
       final research = await _research.loadForIntake(timingIntake);
       if (research == null) {
         throw const OpenAiGuideException(
-          'Raaste can only retime trips for Hyderabad, Lonavala, and Varanasi right now.',
+          'This destination guide is unavailable. Reconnect or choose a current guide.',
         );
       }
       final timingContext = await _routeTiming.buildTimingContext(

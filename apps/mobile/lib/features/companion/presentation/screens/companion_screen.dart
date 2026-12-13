@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:raaste/config/routes.dart';
 import 'package:raaste/core/di/injection.dart';
+import 'package:raaste/core/errors/exceptions.dart';
+import 'package:raaste/core/services/location_service.dart';
 import 'package:raaste/features/companion/application/local_itinerary_edit_service.dart';
+import 'package:raaste/features/companion/application/local_location_question_service.dart';
+import 'package:raaste/features/companion/application/local_trip_question_service.dart';
 import 'package:raaste/features/destination/data/repositories/destination_guide_store.dart';
 import 'package:raaste/features/destination/data/services/destination_research_service.dart';
 import 'package:raaste/features/destination/data/services/google_route_matrix_service.dart';
@@ -11,6 +16,8 @@ import 'package:raaste/features/destination/domain/models/destination_guide.dart
 import 'package:raaste/features/trip/data/repositories/saved_trip_repository.dart';
 import 'package:raaste/features/trip/domain/models/saved_trip.dart';
 import 'package:raaste/shared/widgets/raaste_nav_shell.dart';
+
+const MethodChannel _mapsChannel = MethodChannel('raaste/maps');
 
 class CompanionScreen extends StatefulWidget {
   final String tripId;
@@ -42,6 +49,9 @@ class _CompanionScreenState extends State<CompanionScreen> {
   final _routeTiming = getIt<GoogleRouteMatrixService>();
   final _openAi = getIt<OpenAiDestinationService>();
   final _localEdits = getIt<LocalItineraryEditService>();
+  final _location = getIt<LocationService>();
+  final _locationQuestions = const LocalLocationQuestionService();
+  final _tripQuestions = const LocalTripQuestionService();
 
   SavedTrip? _trip;
   Map<String, dynamic>? _researchContext;
@@ -96,7 +106,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
       _isInitialising = false;
       _messages.add(
         _ChatMessage.assistant(
-          'Trip Companion can edit this itinerary for ${trip.destinationName}. Ask me to replace a planned stop, show alternatives to a place, or change dates/times. Date and time changes require regenerating the itinerary.',
+          'Trip Companion can answer saved-trip questions for ${trip.destinationName}, use your location for nearby food and directions, edit planned stops, show researched alternatives, or regenerate the itinerary for date/time changes.',
         ),
       );
     });
@@ -129,6 +139,20 @@ class _CompanionScreenState extends State<CompanionScreen> {
     }
     if (_mode != _CompanionMode.idle) return;
 
+    if (_locationQuestions.isLocationQuestion(text)) {
+      await _answerLocationQuestion(text);
+      return;
+    }
+
+    final tripQuestionAnswer = _tripQuestions.answer(
+      trip: _trip!,
+      question: text,
+    );
+    if (tripQuestionAnswer != null) {
+      _addAssistant(tripQuestionAnswer);
+      return;
+    }
+
     if (_isDateOrTimeEdit(text)) {
       _startRegenerationConfirmation(text);
     } else if (_shouldOfferAlternativesBeforeEditing(text)) {
@@ -147,6 +171,86 @@ class _CompanionScreenState extends State<CompanionScreen> {
     } else {
       _addAssistant(_scopeMessage);
     }
+  }
+
+  Future<void> _answerLocationQuestion(String request) async {
+    final trip = _trip;
+    if (trip == null) return;
+
+    setState(() {
+      _mode = _CompanionMode.applyingChange;
+      _isLoading = true;
+      _hasUpdatedTrip = false;
+      _alternatives = const [];
+      _messages.add(_ChatMessage.assistant('Getting your current location...'));
+    });
+    _scrollToEnd();
+
+    try {
+      final position = await _location.getCurrentPosition();
+      final research = await _research.loadForIntake(trip.guide.intake);
+      final researchContext =
+          research?.toPromptJson() ?? _researchContext ?? <String, dynamic>{};
+      final answer = _locationQuestions.answer(
+        trip: trip,
+        researchContext: researchContext,
+        question: request,
+        userLat: position.latitude,
+        userLon: position.longitude,
+      );
+      if (!mounted) return;
+      setState(() {
+        _researchContext = researchContext;
+        _mode = _CompanionMode.idle;
+        _isLoading = false;
+        _messages.add(
+          _ChatMessage.assistant(answer.text, action: answer.action),
+        );
+      });
+      _scrollToEnd();
+    } on LocationException catch (e) {
+      _showOperationError(
+        '${e.message} Turn on location access to ask near-me or route-from-here questions.',
+      );
+    } catch (_) {
+      _showOperationError(
+        'Could not get your current location right now. Check location access and try again.',
+      );
+    }
+  }
+
+  Future<void> _handleLocationAction(LocalLocationAction action) async {
+    try {
+      final method =
+          action.type == LocalLocationActionType.directions
+              ? 'openGoogleMapsDirections'
+              : 'openGoogleMapsSearch';
+      final didOpen =
+          await _mapsChannel.invokeMethod<bool>(method, {
+            'query': action.query,
+            'originLat': action.originLat,
+            'originLon': action.originLon,
+          }) ??
+          false;
+      if (!mounted) return;
+      if (didOpen) {
+        _showSnackBar('Opening Google Maps');
+        return;
+      }
+    } catch (_) {
+      // Fall back to copying the destination/search query below.
+    }
+
+    await Clipboard.setData(ClipboardData(text: action.query));
+    if (!mounted) return;
+    _showSnackBar('Could not open Google Maps. Search copied: ${action.query}');
+  }
+
+  void _showSnackBar(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _startRegenerationConfirmation(String request) {
@@ -333,7 +437,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
       final research = await _research.loadForIntake(intake);
       if (research == null) {
         throw const OpenAiGuideException(
-          'Raaste can only plan trips for Hyderabad, Lonavala, and Varanasi right now.',
+          'This destination guide is unavailable. Reconnect or choose a current guide.',
         );
       }
       final timingContext = await _routeTiming.buildTimingContext(
@@ -394,7 +498,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
       final research = await _research.loadForIntake(trip.guide.intake);
       if (research == null) {
         throw const OpenAiGuideException(
-          'Raaste can only edit trips for Hyderabad, Lonavala, and Varanasi right now.',
+          'This destination guide is unavailable. Reconnect or choose a current guide.',
         );
       }
       final researchContext = research.toPromptJson();
@@ -528,7 +632,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
       final research = await _research.loadForIntake(trip.guide.intake);
       if (research == null) {
         throw const OpenAiGuideException(
-          'Raaste can only edit trips for Hyderabad, Lonavala, and Varanasi right now.',
+          'This destination guide is unavailable. Reconnect or choose a current guide.',
         );
       }
       final researchContext = research.toPromptJson();
@@ -580,7 +684,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
       final research = await _research.loadForIntake(trip.guide.intake);
       if (research == null) {
         throw const OpenAiGuideException(
-          'Raaste can only edit trips for Hyderabad, Lonavala, and Varanasi right now.',
+          'This destination guide is unavailable. Reconnect or choose a current guide.',
         );
       }
       final researchContext = research.toPromptJson();
@@ -676,7 +780,7 @@ class _CompanionScreenState extends State<CompanionScreen> {
       final research = await _research.loadForIntake(trip.guide.intake);
       if (research == null) {
         throw const OpenAiGuideException(
-          'Raaste can only edit trips for Hyderabad, Lonavala, and Varanasi right now.',
+          'This destination guide is unavailable. Reconnect or choose a current guide.',
         );
       }
       final timingContext = await _routeTiming.buildTimingContext(
@@ -786,15 +890,31 @@ $selectedRule''';
 
   bool _isDateOrTimeEdit(String text) {
     final lower = text.toLowerCase();
+    final editIntent =
+        lower.contains('change') ||
+        lower.contains('update') ||
+        lower.contains('edit') ||
+        lower.contains('move') ||
+        lower.contains('shift') ||
+        lower.contains('modify') ||
+        lower.contains('revise') ||
+        lower.contains('regenerate') ||
+        lower.contains('reschedule') ||
+        lower.contains('postpone') ||
+        lower.contains('prepone') ||
+        lower.contains('delay');
+    final tripLengthEdit =
+        lower.contains('extend') ||
+        lower.contains('shorten') ||
+        lower.contains('add a day') ||
+        lower.contains('add one day') ||
+        lower.contains('remove a day') ||
+        lower.contains('remove one day');
     final mentionsDate =
         lower.contains('date') ||
         lower.contains('dates') ||
         lower.contains('start date') ||
         lower.contains('end date') ||
-        lower.contains('extend') ||
-        lower.contains('shorten') ||
-        lower.contains('postpone') ||
-        lower.contains('prepone') ||
         RegExp(
           r'\b(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\b',
         ).hasMatch(lower);
@@ -807,7 +927,7 @@ $selectedRule''';
         lower.contains('final day time') ||
         lower.contains('flight time') ||
         lower.contains('train time');
-    return mentionsDate || mentionsTripTime;
+    return tripLengthEdit || (editIntent && (mentionsDate || mentionsTripTime));
   }
 
   bool _isAlternativesRequest(String text) {
@@ -903,7 +1023,7 @@ $selectedRule''';
   }
 
   String get _scopeMessage =>
-      'Trip Companion only edits or regenerates your saved itinerary. Try "edit mall time with a mall", "replace the 4 PM stop with Inorbit Mall", "show alternatives to Golconda Fort", or "change my dates".';
+      'Trip Companion can answer questions about your saved itinerary, use your location for nearby food/directions, and help edit or regenerate it. Try "what cafes are near me", "how do I reach Durgam Cheruvu from my location", "what is the plan on Day 1", or "change my dates".';
 
   bool get _showComposer =>
       !_isLoading &&
@@ -1011,7 +1131,7 @@ $selectedRule''';
                 ),
                 const SizedBox(height: 5),
                 const Text(
-                  'Edit or regenerate itinerary',
+                  'Ask, edit, or get directions',
                   style: TextStyle(
                     color: RaasteShellColors.muted,
                     fontSize: 13,
@@ -1048,7 +1168,10 @@ $selectedRule''';
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
       itemCount: _messages.length,
       itemBuilder:
-          (context, index) => _MessageBubble(message: _messages[index]),
+          (context, index) => _MessageBubble(
+            message: _messages[index],
+            onAction: _handleLocationAction,
+          ),
     );
   }
 
@@ -1086,8 +1209,7 @@ $selectedRule''';
               textInputAction: TextInputAction.send,
               onSubmitted: (_) => _sendMessage(),
               decoration: InputDecoration(
-                hintText:
-                    'Replace a stop, show alternatives, or change dates...',
+                hintText: 'Ask about your trip, nearby food, or directions...',
                 filled: true,
                 fillColor: Colors.white,
                 border: OutlineInputBorder(
@@ -1608,12 +1730,14 @@ class _TimePickerPanelState extends State<_TimePickerPanel> {
 
 class _MessageBubble extends StatelessWidget {
   final _ChatMessage message;
+  final void Function(LocalLocationAction action) onAction;
 
-  const _MessageBubble({required this.message});
+  const _MessageBubble({required this.message, required this.onAction});
 
   @override
   Widget build(BuildContext context) {
     final isUser = message.isUser;
+    final action = message.action;
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -1639,13 +1763,51 @@ class _MessageBubble extends StatelessWidget {
             ),
           ],
         ),
-        child: Text(
-          message.text,
-          style: TextStyle(
-            color: isUser ? Colors.white : RaasteShellColors.ink,
-            fontSize: 14,
-            height: 1.35,
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment:
+              isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            Text(
+              message.text,
+              style: TextStyle(
+                color: isUser ? Colors.white : RaasteShellColors.ink,
+                fontSize: 14,
+                height: 1.35,
+              ),
+            ),
+            if (!isUser && action != null) ...[
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.icon(
+                  onPressed: () => onAction(action),
+                  icon: Icon(
+                    action.type == LocalLocationActionType.directions
+                        ? Icons.directions_rounded
+                        : Icons.search_rounded,
+                    size: 18,
+                  ),
+                  label: Text(
+                    action.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF2F6F68),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -1713,14 +1875,15 @@ class _TypingDotsState extends State<_TypingDots>
 class _ChatMessage {
   final String text;
   final bool isUser;
+  final LocalLocationAction? action;
 
-  const _ChatMessage({required this.text, required this.isUser});
+  const _ChatMessage({required this.text, required this.isUser, this.action});
 
   factory _ChatMessage.user(String text) =>
       _ChatMessage(text: text, isUser: true);
 
-  factory _ChatMessage.assistant(String text) =>
-      _ChatMessage(text: text, isUser: false);
+  factory _ChatMessage.assistant(String text, {LocalLocationAction? action}) =>
+      _ChatMessage(text: text, isUser: false, action: action);
 }
 
 String _dateRangeLabel(DateTimeRange range) {

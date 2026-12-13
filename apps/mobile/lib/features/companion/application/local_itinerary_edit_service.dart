@@ -632,13 +632,13 @@ class LocalItineraryEditService {
   bool _dietaryCompatible(ResearchPlaceOption option, String preference) {
     switch (preference) {
       case 'veg':
-        return option.vegOnly || !option.nonVegAvailable;
+        return option.vegOnly;
       case 'jain':
-        return option.jainAvailable || option.vegOnly;
+        return option.jainAvailable;
       case 'vegan':
         return option.veganOptions;
       case 'halal':
-        return option.halal || option.vegOnly;
+        return option.halal;
       default:
         return true;
     }

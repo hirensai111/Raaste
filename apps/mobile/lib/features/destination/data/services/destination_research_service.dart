@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:raaste/features/destination/domain/models/destination_research.dart';
 import 'package:raaste/features/destination/domain/models/place_suggestion.dart';
 import 'package:raaste/features/destination/domain/models/trip_intake.dart';
+import 'package:raaste/features/research/published_catalog.dart';
 
 class DestinationResearchService {
   static const _assets = <_ResearchAsset>[
@@ -43,26 +44,57 @@ class DestinationResearchService {
   ];
 
   final AssetBundle _bundle;
+  final PublishedCatalog? catalog;
+  final _loaded = <String, Future<DestinationResearch?>>{};
 
-  DestinationResearchService({AssetBundle? bundle})
+  DestinationResearchService({AssetBundle? bundle, this.catalog})
     : _bundle = bundle ?? rootBundle;
 
   List<PlaceSuggestion> availableDestinations() {
-    return _assets.map((asset) => asset.toSuggestion()).toList();
+    final live = catalog?.destinations.toList() ?? <PlaceSuggestion>[];
+    return [
+      ...live,
+      for (final asset in _assets)
+        if (!live.any((e) => e.name.toLowerCase() == asset.name.toLowerCase()))
+          asset.toSuggestion(),
+    ];
   }
 
   List<String> matchTermsFor(String sourceId) {
     final normalized = sourceId.trim().toLowerCase();
     for (final asset in _assets) {
-      if (asset.sourceId == normalized) return asset.matchTerms;
+      if (asset.sourceId == normalized ||
+          normalized.startsWith('${asset.sourceId}-')) {
+        return asset.matchTerms;
+      }
     }
     return const [];
   }
 
   Future<DestinationResearch?> loadForIntake(TripIntake intake) async {
+    return (await _loadForIntake(intake))?.forDiet(intake.dietaryPreference);
+  }
+
+  Future<DestinationResearch?> _loadForIntake(TripIntake intake) async {
     final sourceId = intake.sourceId.trim().toLowerCase();
+    await catalog?.refresh();
+    final live = catalog?.destinations;
+    final match =
+        live?.where((e) => e.sourceId == sourceId).firstOrNull ??
+        live
+            ?.where(
+              (e) =>
+                  e.name.toLowerCase() ==
+                      intake.destination.trim().toLowerCase() &&
+                  (sourceId.isEmpty ||
+                      _assets.any((a) => a.sourceId == sourceId)),
+            )
+            .firstOrNull;
+    if (match != null) return catalog!.load(match);
     for (final asset in _assets) {
-      if (asset.sourceId == sourceId) return _load(asset);
+      if (asset.sourceId == sourceId) {
+        return _loaded.putIfAbsent(asset.sourceId, () => _load(asset));
+      }
     }
 
     final destinationText =
@@ -71,7 +103,10 @@ class DestinationResearchService {
     for (final asset in _assets) {
       if (!_matches(asset, destinationText)) continue;
 
-      final research = await _load(asset);
+      final research = await _loaded.putIfAbsent(
+        asset.sourceId,
+        () => _load(asset),
+      );
       if (research != null) return research;
     }
 
@@ -151,7 +186,9 @@ class DestinationResearchService {
         'type': json['type'],
         'cuisine': json['cuisine'],
         'speciality': json['speciality'],
-        'dietary_tags': _map(json['dietary_tags']),
+        'dietary_tags': {..._map(json['dietary_tags']), 'halal': false},
+        if (json['dietary_status'] is Map)
+          'dietary_status': json['dietary_status'],
         'price_range': json['price_range'],
         'price_for_two': json['price_for_two'],
         'signature_dishes': _compactSignatureDishes(json['signature_dishes']),

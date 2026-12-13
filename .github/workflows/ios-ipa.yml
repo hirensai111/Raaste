@@ -1,0 +1,45 @@
+# Builds an unsigned IPA for sideloading. The sideloading tool signs it.
+# It is built with the placeholder configuration only, because artifacts of a
+# public repository can be downloaded by others. Add the real public.env on your
+# own computer with apps/mobile/tool/inject_ipa_config.py.
+name: iOS unsigned IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [ios-build]
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+          cache: true
+      - name: Prepare placeholder configuration
+        run: |
+          cp .env.example .env
+          flutter pub get
+          dart tool/public_config.dart
+      - run: flutter build ios --release --no-codesign --no-pub
+      - name: Package the IPA
+        run: |
+          cd build/ios/iphoneos
+          mkdir Payload
+          cp -R Runner.app Payload/
+          zip -qry Raaste-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raaste-unsigned-ipa
+          path: apps/mobile/build/ios/iphoneos/Raaste-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 3

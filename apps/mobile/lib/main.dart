@@ -13,7 +13,7 @@ void main() async {
     DeviceOrientation.portraitDown,
   ]);
 
-  await dotenv.load();
+  await dotenv.load(fileName: 'public.env');
 
   await Supabase.initialize(
     url: dotenv.env['SUPABASE_URL']!,

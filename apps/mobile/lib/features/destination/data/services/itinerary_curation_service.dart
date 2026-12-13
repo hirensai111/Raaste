@@ -501,13 +501,13 @@ class _ResearchPlace {
     if (category != 'restaurant' && category != 'cafe') return false;
     switch (profile.dietaryPreference) {
       case 'jain':
-        return jainAvailable || vegOnly;
+        return jainAvailable;
       case 'halal':
-        return halal || vegOnly;
+        return halal;
       case 'vegan':
         return veganOptions;
       case 'veg':
-        return vegOnly || !nonVegAvailable;
+        return vegOnly;
       default:
         return true;
     }
@@ -922,6 +922,7 @@ bool _containsAny(String text, List<String> needles) {
 }
 
 String _dietaryKey(String text) {
+  if (text.contains('non') && text.contains('veg')) return 'any';
   if (text.contains('jain') || text.contains('satvik')) return 'jain';
   if (text.contains('halal')) return 'halal';
   if (text.contains('vegan')) return 'vegan';

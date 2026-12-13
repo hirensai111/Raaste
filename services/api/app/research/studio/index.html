@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Raaste · Research studio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/studio.css">
+<script defer src="/studio.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg aria-hidden="true" viewBox="0 0 44 44" width="40" height="40"><circle cx="22" cy="22" r="22" fill="#173c34"/><circle cx="22" cy="22" r="15" fill="none" stroke="#f9dda7" stroke-width="1.4"/><path d="M30 13 25 25 14 31 19 19Z" stroke="#f9dda7" fill="none" stroke-width="1.6"/><path d="M30 13 25 25 19 19Z" fill="#f9dda7"/></svg>
+    Raaste
+  </div>
+  <span class="place">Research studio</span>
+  <span class="engine" id="engine">Local studio</span>
+</header>
+<div id="message" role="alert" hidden></div>
+<div class="layout">
+  <aside>
+    <button type="button" id="add" class="solid"><b>＋</b> New destination</button>
+    <div class="indexBar"><h2>Destinations</h2><button id="refresh" class="plain" aria-label="Refresh destinations" title="Refresh">↻</button></div>
+    <nav id="runs" aria-label="Research history"></nav>
+    <p class="footnote">Drafts and published guides stay on this computer. Web search needs an internet connection.</p>
+  </aside>
+  <main id="content" aria-live="polite"><p>Loading your guides…</p></main>
+</div>
+<dialog id="modal" aria-labelledby="title"><form id="editor">
+  <div class="dialogTitle"><h2 id="title"></h2><button type="button" id="close" class="plain" aria-label="Close">×</button></div>
+  <div id="fields"></div>
+  <p class="error" id="error" role="alert"></p>
+  <div class="actions"><button id="cancel" type="button">Cancel</button><button id="save" class="solid">Save</button></div>
+</form></dialog>
+</body>
+</html>

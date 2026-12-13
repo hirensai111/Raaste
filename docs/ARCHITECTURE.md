@@ -1,5 +1,7 @@
 # Raaste — Architecture
 
+The [Research Studio guide](RESEARCH.md) describes the mobile catalogue, Ollama, optional OpenAI, authenticated APIs and the independent research worker. The worker uses the Supabase HTTP API in production and can use SQLite in local development.
+
 ## High-Level Design
 
 ```
